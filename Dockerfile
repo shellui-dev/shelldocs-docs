@@ -1,7 +1,7 @@
 # ShellDocs docs site. Build from the repo root; the trailing "." is the build context.
 #
-#   docker build -f .\Dockerfile -t registry.example.com/shelldocs-docs -t registry.example.com/shelldocs-docs:1.0.0 .
-#   docker run --rm -p 8080:8080 registry.example.com/shelldocs-docs
+#   docker build -f .\Dockerfile -t shelldocs-docs .
+#   docker run --rm -p 8080:8080 shelldocs-docs
 
 FROM mcr.microsoft.com/dotnet/aspnet:10.0 AS base
 USER $APP_UID

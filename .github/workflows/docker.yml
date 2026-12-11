@@ -1,9 +1,13 @@
-# Builds the site as a Docker image on every pull request, to check the
-# Dockerfile still works. On a push to main (a merged PR) it also pushes
-# the image to registry.example.com as :latest and :<short commit>.
+# Builds the site as a Docker image on every pull request and push, and
+# checks the container serves pages before anything is pushed.
 #
-# Registry login uses the repository secrets REGISTRY_USERNAME and
-# REGISTRY_PASSWORD; without them the push is tried without logging in.
+# Pushing is opt-in and always logs in first. It runs only on a push to
+# main (or a manual run) when the repository has:
+#   - the variable IMAGE, the full image name without a tag,
+#     for example registry.example.com/shelldocs-docs or youruser/shelldocs-docs
+#   - the secrets REGISTRY_USERNAME and REGISTRY_PASSWORD (a token works)
+# Without all three the image is built and tested but not pushed. Forks
+# get none of them, so a fork never pushes anywhere.
 
 name: Docker image
 
@@ -21,24 +25,21 @@ permissions:
   contents: read
 
 env:
-  IMAGE: registry.example.com/shelldocs-docs
+  LOCAL_TAG: shelldocs-docs:ci
 
 jobs:
   image:
     name: Build and push
     runs-on: ubuntu-latest
     timeout-minutes: 30
-    env:
-      REGISTRY_USERNAME: ${{ secrets.REGISTRY_USERNAME }}
-      REGISTRY_PASSWORD: ${{ secrets.REGISTRY_PASSWORD }}
     steps:
       - uses: actions/checkout@v4
 
       - name: Build the image
-        run: docker build -t "$IMAGE:latest" -t "$IMAGE:${GITHUB_SHA::7}" .
+        run: docker build -t "$LOCAL_TAG" .
 
       - name: Start it
-        run: docker run -d --name site -p 8080:8080 "$IMAGE:latest"
+        run: docker run -d --name site -p 8080:8080 "$LOCAL_TAG"
 
       # The container must serve pages, search and llms.txt before it is pushed.
       - name: The site answers
@@ -52,12 +53,26 @@ jobs:
         if: always()
         run: docker logs site 2>&1 | tail -n 60
 
-      - name: Log in to the registry
-        if: github.event_name != 'pull_request' && env.REGISTRY_USERNAME != ''
-        run: echo "$REGISTRY_PASSWORD" | docker login registry.example.com --username "$REGISTRY_USERNAME" --password-stdin
-
-      - name: Push the image
-        if: github.event_name != 'pull_request'
+      - name: Log in and push
+        if: github.event_name != 'pull_request' && vars.IMAGE != ''
+        env:
+          IMAGE: ${{ vars.IMAGE }}
+          REGISTRY_USERNAME: ${{ secrets.REGISTRY_USERNAME }}
+          REGISTRY_PASSWORD: ${{ secrets.REGISTRY_PASSWORD }}
         run: |
-          docker push "$IMAGE:${GITHUB_SHA::7}"
-          docker push "$IMAGE:latest"
+          if [ -z "$REGISTRY_USERNAME" ] || [ -z "$REGISTRY_PASSWORD" ]; then
+            echo "::error::IMAGE is set but REGISTRY_USERNAME or REGISTRY_PASSWORD is missing; refusing to push without logging in."
+            exit 1
+          fi
+          # The registry host is the first part of the name when it looks like
+          # a host (has a dot or a port, or is localhost); otherwise Docker Hub.
+          first="${IMAGE%%/*}"
+          case "$first" in
+            *.*|*:*|localhost) registry="$first" ;;
+            *) registry="" ;;
+          esac
+          echo "$REGISTRY_PASSWORD" | docker login $registry --username "$REGISTRY_USERNAME" --password-stdin
+          for tag in "${GITHUB_SHA::7}" latest; do
+            docker tag "$LOCAL_TAG" "$IMAGE:$tag"
+            docker push "$IMAGE:$tag"
+          done

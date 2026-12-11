@@ -82,12 +82,22 @@ The site references `ShellDocs.* 0.1.19-alpha`. On a new release, bump the four 
 
 ## Deploying
 
-The site runs as a Docker image (`Dockerfile`). `.github/workflows/docker.yml` builds it on every pull request, and on every push to `main` pushes it to `registry.example.com/shelldocs-docs` as `:latest` and `:<short commit>`. Registry login uses the repository secrets `REGISTRY_USERNAME` and `REGISTRY_PASSWORD`.
+The site runs as a Docker image (`Dockerfile`). Build and run it locally:
 
 ```bash
-docker build -t registry.example.com/shelldocs-docs .
-docker run --rm -p 8080:8080 registry.example.com/shelldocs-docs
+docker build -t shelldocs-docs .
+docker run --rm -p 8080:8080 shelldocs-docs
 ```
+
+To publish it to your own registry, tag it with the full image name and push. Log in first, and use a registry that requires login to push:
+
+```bash
+docker login registry.example.com
+docker tag shelldocs-docs registry.example.com/shelldocs-docs:latest
+docker push registry.example.com/shelldocs-docs:latest
+```
+
+`.github/workflows/docker.yml` builds the image and checks the site answers on every pull request and push. Pushing is opt-in: on a push to `main` it tags the image `:latest` and `:<short commit>` and pushes it only when the repository has the variable `IMAGE` (for example `registry.example.com/shelldocs-docs`) and the secrets `REGISTRY_USERNAME` and `REGISTRY_PASSWORD`. It never pushes without logging in, and forks push nowhere.
 
 ## License
 
